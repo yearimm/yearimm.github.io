@@ -1,0 +1,9 @@
+{
+  "version": "1.1.0",
+  "url": "https://github.com/waSANkku/WAKKU_EDITION/releases/tag/v1.1.0",
+  "notes": [
+    "프리셋 8종을 1안·2안으로 불러와 요소 단위 편집",
+    "모듈형 홈: 그룹 자동 배치, 날짜·메뉴·음악 위젯 확장",
+    "테마 저장 경고 수정"
+  ]
+}
