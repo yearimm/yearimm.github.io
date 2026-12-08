@@ -164,6 +164,7 @@ async function crawl(manifest) {
     } else {
       push(`/album/?album=${b.slug}`);
       for (const c of b.categories) for (let p = 1; p <= Math.max(1, Math.ceil(c.total / b.per_page)); p++) push(`/album/?album=${b.slug}#/c/${c.id}/p/${p}`);
+      for (const id of b.photos || []) push(`/album/?album=${b.slug}&photo=${id}`);   // 공유 링크로 들어왔을 때 쓰는 album_photo 응답
     }
   }
   for (const p of manifest.posts) push(`/board/?board=${p.board}#/post/${p.id}`);

@@ -360,7 +360,8 @@ function setupForm() {
 }
 
 // ---------------------------------------------------------------- 공유 (링크 카드가 나오는 주소를 복사해요)
-const shareUrl = () => new URL(`../api/index.php?r=album_share&album=${encodeURIComponent(SLUG)}&id=${state.items[state.index].id}`, location.href).href;
+// 정적 사이트: PHP 공유 카드 주소 대신, 사이트 첫 화면(?p=)으로 앨범의 그 사진을 여는 주소를 복사해요
+const shareUrl = () => new URL('../?p=' + encodeURIComponent(`album/?album=${SLUG}&photo=${state.items[state.index].id}`), location.href).href;
 function setupShare() {
   $('lb-share').append(NHShare.button({ cls: 'btn sm icon', url: shareUrl, done: toast }));
 }

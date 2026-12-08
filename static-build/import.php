@@ -139,6 +139,7 @@ foreach ($boards as $slug => $b) {
             $entry['categories'][] = ['id' => (int) $cat['id'], 'total' => $count('SELECT COUNT(*) FROM album_photos WHERE category_id = ?', [(int) $cat['id']])];
         }
         $entry['per_page'] = ALBUM_PER_PAGE_STATIC;
+        $entry['photos'] = array_map('intval', $pdo->query('SELECT id FROM album_photos WHERE board_id = ' . $b['id'] . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));   // 공유 링크(?photo=번호)용
     }
     $manifest['boards'][] = $entry;
 }
