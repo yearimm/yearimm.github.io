@@ -1,0 +1,187 @@
+# Sveltia CMS 설정 (Decap CMS와 같은 형식) — 사이트의 /admin/ 화면이에요.
+# 로그인: GitHub 개인 액세스 토큰(Personal access token)으로 해요. 중계 서버가 필요 없어요.
+backend:
+  name: github
+  repo: yearimm/yearimm.github.io
+  branch: main
+  auth_methods:
+    - token
+  commit_messages:
+    create: "글 추가: {{slug}}"
+    update: "글 수정: {{slug}}"
+    delete: "글 삭제: {{slug}}"
+    uploadMedia: "파일 올림: {{path}}"
+    deleteMedia: "파일 삭제: {{path}}"
+
+media_folder: uploads        # 올린 이미지·PDF가 저장되는 폴더
+public_folder: /uploads      # 빌드할 때 ../uploads/ 로 바꿔서 /저장소이름/ 아래에서도 열려요
+slug:
+  encoding: ascii
+  clean_accents: true
+  sanitize_replacement: "-"
+
+collections:
+  # ------------------------------------------------------------------ 글
+  - name: posts
+    label: 글
+    label_singular: 글
+    folder: content/posts
+    create: true
+    slug: "{{year}}-{{month}}-{{day}}-{{hour}}{{minute}}{{second}}"
+    summary: "{{board}} · {{title}} ({{date}})"
+    sortable_fields: [date, title, board]
+    view_groups:
+      - { label: 게시판별, field: board }
+    fields:
+      - label: 게시판
+        name: board
+        widget: relation
+        collection: settings
+        file: site
+        search_fields: ["boards.*.slug", "boards.*.title"]
+        value_field: "boards.*.slug"
+        display_fields: ["boards.*.title"]
+        hint: 사이트 설정의 공간 목록에서 골라요. TRPG·리뷰 게시판이면 아래 해당 묶음도 채워 주세요.
+      - { label: 제목, name: title, widget: string }
+      - { label: 날짜, name: date, widget: datetime, default: "{{now}}", format: "YYYY-MM-DD HH:mm", date_format: "YYYY-MM-DD", time_format: "HH:mm",
+          hint: 글 번호는 날짜 순서로 매겨져요. }
+      - label: 글 종류
+        name: kind
+        widget: select
+        default: rich
+        options:
+          - { label: 일반 (아래 본문을 마크다운으로), value: rich }
+          - { label: HTML (아래 HTML 칸), value: html }
+          - { label: PDF (아래 PDF 파일), value: pdf }
+      - { label: 본문, name: body, widget: markdown, required: false, hint: "일반 글의 본문이에요. TRPG 로그도 HTML 칸이 비어 있으면 이 본문을 써요." }
+      - { label: HTML, name: html, widget: code, required: false, output_code_only: true, default_language: html, allow_language_selection: false,
+          hint: "HTML 글 · TRPG 세션 로그. 격리된 iframe에서 보여요(스크립트 가능)." }
+      - { label: PDF 파일, name: pdf, widget: file, required: false, media_library: { config: { multiple: false } } }
+      - { label: PDF 메모, name: note, widget: text, required: false }
+      - label: TRPG 정보 (TRPG 게시판만)
+        name: trpg
+        widget: object
+        required: false
+        collapsed: true
+        fields:
+          - { label: 룰, name: rule, widget: string, required: false, hint: "예: CoC 7th (TRPG 글에는 꼭 필요)" }
+          - { label: 캠페인 이름, name: campaign, widget: string, required: false, hint: 연작이면 같은 이름을 써요 }
+          - { label: 회차 번호, name: ep_no, widget: number, value_type: int, min: 0, required: false }
+          - { label: 라이터, name: writer, widget: string, required: false }
+          - { label: GM, name: gm, widget: string, required: false }
+          - { label: PC, name: pcs, widget: list, required: false }
+          - { label: 시작 날짜, name: date_start, widget: datetime, format: "YYYY-MM-DD", time_format: false, required: false }
+          - { label: 종료 날짜, name: date_end, widget: datetime, format: "YYYY-MM-DD", time_format: false, required: false }
+          - { label: 썸네일, name: thumb, widget: image, required: false }
+          - { label: 세션룸 주소, name: session_url, widget: string, required: false }
+          - { label: 시나리오 개요, name: synopsis, widget: text, required: false }
+          - { label: 시나리오 명 가리기(스포일러), name: spoiler, widget: boolean, default: false, required: false }
+          - { label: 썸네일 가리기, name: spoiler_thumb, widget: boolean, default: false, required: false }
+          - { label: 개요 가리기, name: spoiler_syn, widget: boolean, default: false, required: false }
+          - { label: 캠페인 대표 이미지, name: campaign_thumb, widget: image, required: false }
+          - { label: 캠페인 소개, name: campaign_synopsis, widget: text, required: false }
+      - label: 리뷰 정보 (리뷰 게시판만)
+        name: review
+        widget: object
+        required: false
+        collapsed: true
+        fields:
+          - { label: 분류, name: category, widget: string, required: false, hint: "예: 소설, 영화" }
+          - { label: "평점 (0~5, 0.5 단위)", name: rating, widget: number, value_type: float, min: 0, max: 5, step: 0.5, required: false }
+          - { label: 표지, name: thumb, widget: image, required: false }
+          - { label: 줄거리, name: plot, widget: text, required: false }
+          - { label: 스포일러, name: spoiler, widget: boolean, default: false, required: false }
+      - { label: 임시 저장 (사이트에 안 보임), name: draft, widget: boolean, default: false, required: false }
+
+  # ------------------------------------------------------------------ 앨범
+  - name: albums
+    label: 앨범
+    label_singular: 사진
+    folder: content/albums
+    create: true
+    slug: "{{year}}-{{month}}-{{day}}-{{hour}}{{minute}}{{second}}"
+    summary: "{{category}} · {{title}} ({{date}})"
+    sortable_fields: [date, title, category]
+    view_groups:
+      - { label: 카테고리별, field: category }
+    fields:
+      - label: 앨범
+        name: board
+        widget: relation
+        collection: settings
+        file: site
+        search_fields: ["boards.*.slug", "boards.*.title"]
+        value_field: "boards.*.slug"
+        display_fields: ["boards.*.title"]
+        default: album
+      - { label: 제목, name: title, widget: string }
+      - { label: 카테고리, name: category, widget: string, hint: 같은 이름끼리 묶여요 }
+      - { label: 날짜, name: date, widget: datetime, default: "{{now}}", format: "YYYY-MM-DD HH:mm", date_format: "YYYY-MM-DD", time_format: "HH:mm" }
+      - { label: 스포일러 (흐리게), name: spoiler, widget: boolean, default: false, required: false }
+      - label: 사진 (여러 장이면 묶음)
+        name: images
+        widget: list
+        required: false
+        field: { label: 사진, name: image, widget: image }
+      - label: Google Drive 파일 ID (선택)
+        name: drive
+        widget: list
+        required: false
+        hint: 원본 앨범처럼 Drive에 둔 사진을 쓰려면 "링크가 있는 누구나 보기"로 공유한 파일의 ID를 넣어요.
+      - { label: 임시 저장 (사이트에 안 보임), name: draft, widget: boolean, default: false, required: false }
+
+  # ------------------------------------------------------------------ 사이트 설정
+  - name: settings
+    label: 사이트 설정
+    editor: { preview: false }
+    files:
+      - name: site
+        label: 사이트·메뉴·공간
+        file: content/site.yml
+        fields:
+          - { label: 사이트 이름, name: title, widget: string }
+          - label: 메인 화면
+            name: home
+            widget: select
+            default: m
+            options:
+              - { label: MONO, value: m }
+              - { label: DASHBOARD, value: d }
+              - { label: DESKTOP, value: w }
+              - { label: NEWSPAPER, value: n }
+              - { label: KEY VISUAL, value: k }
+              - { label: MAG COVER, value: j }
+              - { label: OBI, value: o }
+              - { label: HUD, value: s }
+              - { label: GRID, value: g }
+          - label: 메뉴 모양
+            name: nav
+            widget: select
+            default: top
+            options: [top, top-icon, top-center, top-float, side, side-icon, side-right, bottom, bottom-text, float, float-right, editorial, index, dock, dock-text, drawer, command]
+          - { label: 한 페이지 글 수, name: per_page, widget: number, value_type: int, min: 5, max: 50, default: 10, required: false }
+          - label: 소개(INTRO)
+            name: intro
+            widget: object
+            required: false
+            collapsed: true
+            fields:
+              - { label: 제목, name: title, widget: string, required: false }
+              - { label: 내용, name: body, widget: markdown, required: false }
+          - label: 공간 (게시판·앨범)
+            name: boards
+            widget: list
+            summary: "{{fields.title}} ({{fields.slug}} · {{fields.skin}})"
+            fields:
+              - { label: 주소 ID, name: slug, widget: string, pattern: ["^[a-z][a-z0-9_-]{0,39}$", "영문 소문자로 시작, 영문 소문자·숫자·-·_ 만"], hint: 한 번 정하면 바꾸지 마세요(글 주소가 바뀌어요) }
+              - { label: 이름, name: title, widget: string }
+              - { label: 영문 라벨, name: label, widget: string, required: false }
+              - { label: 유형, name: type, widget: select, default: board, options: [{ label: 게시판, value: board }, { label: 앨범, value: album }] }
+              - { label: 스킨, name: skin, widget: select, default: default, options: [{ label: 기본, value: default }, { label: 간결, value: compact }, { label: TRPG, value: trpg }, { label: 리뷰, value: review }] }
+          - label: 메뉴
+            name: menus
+            widget: list
+            summary: "{{fields.label}} → {{fields.target}}"
+            fields:
+              - { label: 메뉴 이름, name: label, widget: string }
+              - { label: "연결 대상 (home 또는 공간 주소 ID)", name: target, widget: string }

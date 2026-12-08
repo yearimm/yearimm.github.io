@@ -1,0 +1,14 @@
+{
+  "name": "wakku-static-build",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "gray-matter": "^4.0.3",
+    "js-yaml": "^4.1.0",
+    "marked": "^15.0.0",
+    "playwright": "1.63.0"
+  }
+}

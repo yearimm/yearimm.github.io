@@ -1,0 +1,166 @@
+<?php
+// 공개 방명록: 입력 검증, IP별 작성 제한, 관리자 삭제.
+declare(strict_types=1);
+
+function route_guestbook(): void
+{
+    $book = instance('guestbook');
+    $pdo = db();
+    $page = max(1, (int) ($_GET['page'] ?? 1));
+    $count=$pdo->prepare('SELECT COUNT(*) FROM guestbook WHERE board_id=?'); $count->execute([$book['id']]);
+    $total=(int) $count->fetchColumn();
+    $st = $pdo->prepare('SELECT id, nick, msg, created_at, is_secret, secret_pw, is_spoiler, ext_image, extra, is_notice, LENGTH(delete_pw) AS can_delete, LENGTH(image) AS has_image, (SELECT COUNT(*) FROM comments c WHERE c.guestbook_id=guestbook.id) AS comment_count FROM guestbook WHERE board_id=? ORDER BY is_notice DESC, id DESC LIMIT ? OFFSET ?');
+    $st->bindValue(1, (int) $book['id'], PDO::PARAM_INT);
+    $st->bindValue(2, 10, PDO::PARAM_INT);
+    $st->bindValue(3, ($page - 1) * 10, PDO::PARAM_INT);
+    $st->execute();
+    $fuseSkin = $book['skin'] === 'fuse';
+    $rows = array_map(function ($row) use ($fuseSkin) { $row = activity_present($row, 'guestbook', $fuseSkin); $row['is_notice'] = (bool) $row['is_notice']; return $row; }, $st->fetchAll());
+    ok($rows, ['total' => $total, 'page' => $page, 'limit' => 10]);
+}
+
+function route_guestbook_save(): void
+{
+    $book = instance('guestbook');
+    if ($book['write_policy'] === 'admin' || is_admin()) { require_admin(); }
+    $in = activity_body();
+    foreach (['nick', 'msg', 'website'] as $key) {
+        if (isset($in[$key]) && !is_string($in[$key])) {
+            fail('입력 형식이 올바르지 않아요.');
+        }
+    }
+    if (($in['website'] ?? '') !== '') {
+        fail('자동 작성 요청은 등록할 수 없어요.');
+    }
+    list($image, $mime) = activity_upload();
+    $secret = activity_secret($in);
+    // 후세터 스킨에서만: 스포일러 표시, 외부 이미지 주소, IMGUR 업로드. 다른 스킨은 값을 무시해요.
+    $fuse = $book['skin'] === 'fuse';
+    $spoiler = 0;
+    $ext = $fuse ? fuse_image_url($in) : '';
+    $host = $fuse && isset($in['image_host']) && is_string($in['image_host']) ? $in['image_host'] : '';
+    if ($host !== '' && $host !== 'imgur') { fail('올릴 곳이 올바르지 않아요.'); }
+    if ($ext !== '' && $image !== null) { fail('이미지는 한 가지 방법으로만 넣을 수 있어요.'); }
+    if ($host === 'imgur' && $image === null) { fail('IMGUR에 올릴 이미지를 선택해 주세요.'); }
+    $extra = $fuse ? fuse_extra($in) : '';
+    $nick = is_admin() ? (string) (site_settings()['admin_nick'] ?? '관리자') : trim($in['nick'] ?? '');
+    // 일반 사용자는 모든 스킨에서 글 비밀번호(삭제·수정용)를 꼭 정해요. 비밀글은 그 위의 옵션이에요.
+    $deletePw = !is_admin() ? guestbook_delete_password($in['delete_password'] ?? '') : '';
+    // 비밀글 열람 비밀번호: 후세터는 따로 받고, 다른 스킨은 글 비밀번호를 그대로 써요(관리자는 비우면 관리자 전용).
+    $secretPw = !$secret ? '' : ($fuse ? fuse_secret_pw($in) : $deletePw);
+    $msg = trim($in['msg'] ?? '');
+    if ($nick === '' || mb_strlen($nick, 'UTF-8') > 20 || ($msg === '' && $image === null && $ext === '' && $extra === '') || mb_strlen($msg, 'UTF-8') > 300) {
+        fail('닉네임은 1~20자, 메시지는 1~300자로 입력해 주세요.');
+    }
+    spam_check($nick, $msg, $extra);
+    $pdo = db();
+    // 프록시가 보낸 헤더는 신뢰하지 않고, 원본 IP는 저장하지 않아요.
+    $ip = hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), (string) cfg('admin_hash'));
+    if (!is_admin()) {
+        $now = time();
+        $pdo->prepare('DELETE FROM guestbook_rate WHERE at < ?')->execute([$now - 600]);
+        $sqlite = starts_with((string) cfg('db_dsn'), 'sqlite:');
+        $sql = $sqlite ? 'INSERT OR IGNORE INTO guestbook_rate (ip_hash, hits, at) VALUES (?, 0, ?)'
+            : 'INSERT IGNORE INTO guestbook_rate (ip_hash, hits, at) VALUES (?, 0, ?)';
+        $pdo->prepare($sql)->execute([$ip, $now]);
+        // 조건부 갱신 한 번으로 서로 다른 세션의 동시 요청도 제한해요.
+        $st = $pdo->prepare('UPDATE guestbook_rate SET hits = hits + 1 WHERE ip_hash = ? AND hits < 5');
+        $st->execute([$ip]);
+        if ($st->rowCount() !== 1) {
+            fail('작성 횟수가 너무 많아요. 10분 뒤에 다시 남겨 주세요.', 429);
+        }
+    }
+    $thumb = null; $source = $image;
+    if ($host === 'imgur') {            // 작성 제한을 통과한 뒤에만 외부로 올려요. DB에는 주소만 남겨요.
+        $ext = image_host_upload('imgur', (string) $image);
+        $image = null; $mime = null;
+    }
+    if ($spoiler) { $thumb = fuse_make_thumb($source, $ext); }     // 공유 카드(트위터 등)용 블러 이미지
+    $notice = is_admin() && !empty($in['notice']) ? 1 : 0;      // 공지는 관리자만
+    $id = activity_insert('INSERT INTO guestbook (nick, msg, ip_hash, created_at, board_id, is_secret, image, image_mime, is_spoiler, ext_image, og_thumb, extra, secret_pw, delete_pw, is_notice) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [$nick, $msg, $ip, date('Y-m-d H:i:s'), $book['id'], $secret, $image, $mime, $spoiler, $ext, $thumb, $extra, $secretPw, $deletePw, $notice], [6, 10]);
+    if ($secretPw !== '') { $_SESSION['gb_unlocked'][(int) $id] = true; }      // 방금 쓴 사람은 비밀번호를 다시 묻지 않고 바로 볼 수 있어요
+    if ($deletePw !== '') { $_SESSION['gb_owner'][(int) $id] = true; }         // 이 세션이 작성자예요(관리자 글은 글 비밀번호가 없어 해당 없음)
+    ok(['id' => $id, 'extra_saved' => $extra !== '']);
+}
+
+function guestbook_delete_password($pw): string
+{
+    if (!is_string($pw) || $pw === '' || strlen($pw) > 72 || strpos($pw, "\0") !== false) {
+        fail('글 삭제 비밀번호는 1자 이상, 72바이트 이하로 입력해 주세요.');
+    }
+    return password_hash($pw, PASSWORD_DEFAULT);
+}
+
+// 비로그인 작성자 본인 확인: 열람 비밀번호가 있는 비밀글을 이 세션에서 썼거나 글 비밀번호로 연 경우만이에요(guestbook_author).
+// 열람 비밀번호로 열기만 한 방문자, 글 비밀번호가 없는 관리자 글은 본인이 아니에요. 세션을 쓰므로 CSRF 토큰도 함께 확인해요.
+function guestbook_owner(int $id, int $boardId): bool
+{
+    if ($id < 1 || !guestbook_author($id)) { return false; }
+    $st = db()->prepare('SELECT is_secret, secret_pw, delete_pw FROM guestbook WHERE id=? AND board_id=?');
+    $st->execute([$id, $boardId]);
+    $row = $st->fetch();
+    if (!$row || empty($row['is_secret']) || (string) $row['secret_pw'] === '' || (string) $row['delete_pw'] === '') { return false; }
+    $sent = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    return is_string($sent) && hash_equals((string) ($_SESSION['csrf'] ?? ''), $sent);
+}
+
+// 작성자 본인 수정: 내용과 비밀글 여부만 바꿔요. 비밀번호로 연 비밀글 작성자(세션)이거나, 글 비밀번호를 맞힌 사람이어야 해요.
+function guestbook_can_edit(int $id, int $boardId, $pw): bool
+{
+    if (guestbook_owner($id, $boardId)) { return true; }
+    if ($id < 1 || is_admin() || !is_string($pw) || $pw === '' || strlen($pw) > 72) { return false; }
+    $sent = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    if (!is_string($sent) || !hash_equals((string) ($_SESSION['csrf'] ?? ''), $sent)) { return false; }
+    comment_limit('comment_delete_rate', 5);      // 비밀번호 추측을 막으려고 삭제와 같은 횟수 제한을 써요
+    $st = db()->prepare('SELECT delete_pw, is_notice FROM guestbook WHERE id=? AND board_id=?');
+    $st->execute([$id, $boardId]);
+    $row = $st->fetch();
+    return $row && (string) $row['delete_pw'] !== '' && empty($row['is_notice']) && password_verify($pw, (string) $row['delete_pw']);
+}
+
+function route_guestbook_edit_own(): void
+{
+    $book = instance('guestbook');
+    $in = json_body();
+    $id = (int) ($in['id'] ?? 0);
+    if (!guestbook_can_edit($id, (int) $book['id'], $in['password'] ?? '')) { fail('수정할 수 없어요. 글 비밀번호를 확인해 주세요.', 403); }
+    if (isset($in['msg']) && !is_string($in['msg'])) { fail('입력 형식이 올바르지 않아요.'); }
+    $msg = trim((string) ($in['msg'] ?? ''));
+    $st = db()->prepare('SELECT LENGTH(image) AS has_image, ext_image, extra FROM guestbook WHERE id=? AND board_id=?');
+    $st->execute([$id, $book['id']]);
+    $row = $st->fetch();
+    $attached = !empty($row['has_image']) || (string) $row['ext_image'] !== '' || (string) $row['extra'] !== '';
+    if (($msg === '' && !$attached) || mb_strlen($msg, 'UTF-8') > 300) { fail('메시지는 1~300자로 입력해 주세요.'); }
+    spam_check($msg);
+    $secret = array_key_exists('is_secret', $in) ? activity_secret($in) : null;      // 보내지 않으면 비밀글 설정은 그대로예요
+    if ($secret === null) { $sql = 'UPDATE guestbook SET msg=? WHERE id=? AND board_id=?'; }
+    elseif ($secret) { $sql = "UPDATE guestbook SET msg=?, is_secret=1, secret_pw=CASE WHEN secret_pw='' THEN delete_pw ELSE secret_pw END WHERE id=? AND board_id=?"; }      // 비밀글로 바꾸면 글 비밀번호로 열어요
+    else { $sql = "UPDATE guestbook SET msg=?, is_secret=0, secret_pw='' WHERE id=? AND board_id=?"; }      // 풀면 모두에게 공개돼요
+    db()->prepare($sql)->execute([$msg, $id, $book['id']]);
+    ok(['id' => $id]);
+}
+
+function route_guestbook_delete(): void
+{
+    $book = instance('guestbook');
+    $in = json_body();
+    $id = (int) ($in['id'] ?? 0);
+    if (is_admin()) { require_admin(); }
+    elseif (!guestbook_owner($id, (int) $book['id'])) {      // 비밀글 작성자 본인은 비밀번호를 다시 묻지 않아요
+        comment_limit('comment_delete_rate', 5);
+        $check = db()->prepare('SELECT delete_pw FROM guestbook WHERE id=? AND board_id=?');
+        $check->execute([$id, $book['id']]);
+        $hash = $check->fetchColumn();
+        $pw = $in['password'] ?? '';
+        if (!is_string($pw) || $pw === '' || strlen($pw) > 72 || !$hash || !password_verify($pw, $hash)) {
+            fail('글 삭제 비밀번호가 맞지 않아요.', 403);
+        }
+    }
+    $st = db()->prepare('DELETE FROM guestbook WHERE id = ? AND board_id = ?');
+    $st->execute([$id, $book['id']]);
+    if ($st->rowCount() !== 1) {
+        fail('방명록을 찾을 수 없어요.', 404);
+    }
+    ok(['id' => $id]);
+}

@@ -1,0 +1,46 @@
+# 사이트 설정 — /cms/ 관리자 화면의 "사이트 설정"에서 고쳐도 되고, 이 파일을 직접 고쳐도 돼요.
+title: YEARIM
+
+# 메인 화면: m(MONO) · d(DASHBOARD) · w(DESKTOP) · n(NEWSPAPER) · k(KEY VISUAL) · j(MAG COVER) · o(OBI) · s(HUD) · g(GRID)
+home: m
+
+# 메뉴 모양: top · top-icon · top-center · top-float · side · side-icon · side-right · bottom · bottom-text
+#            float · float-right · editorial · index · dock · dock-text · drawer · command
+nav: top
+
+# 공간(게시판·앨범). slug는 주소(board/?board=slug)에 쓰여요. 한 번 정하면 바꾸지 마세요.
+# skin: default · compact · trpg · review  (앨범은 default)
+boards:
+  - slug: board
+    title: 게시판
+    label: BOARD
+    type: board
+    skin: default
+  - slug: log
+    title: TRPG 로그
+    label: LOG
+    type: board
+    skin: trpg
+  - slug: review
+    title: 리뷰
+    label: REVIEW
+    type: board
+    skin: review
+  - slug: album
+    title: 앨범
+    label: ALBUM
+    type: album
+    skin: default
+
+# 메뉴. target: home 또는 공간의 slug
+menus:
+  - label: HOME
+    target: home
+  - label: BOARD
+    target: board
+  - label: LOG
+    target: log
+  - label: REVIEW
+    target: review
+  - label: ALBUM
+    target: album
