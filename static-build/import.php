@@ -39,6 +39,15 @@ $put('site', ['title' => (string) ($site['title'] ?? 'WAKKU HOME'), 'home' => (s
 if (!empty($site['intro'])) { $put('home_intro', ['title' => (string) ($site['intro']['title'] ?? 'INTRO'), 'body' => (string) ($site['intro']['body'] ?? '')]); }
 if (!empty($c['theme'])) { $put('active_theme', ['id' => 'static', 'name' => 'static', 'data' => $c['theme'], 'at' => date('Y-m-d H:i:s')]); }
 
+// ---------------------------------------------------------------- 배너 (메인 화면)
+$pdo->exec('DELETE FROM home_banners');
+$bn = $c['banners'] ?? [];
+$put('home_own_banner', $bn['own'] ?? []);
+$put('home_banner_notice', ['kind' => 'rich', 'body' => sanitize_html((string) ($bn['notice'] ?? ''))]);
+foreach ($bn['list'] ?? [] as $row) {
+    $pdo->prepare('INSERT INTO home_banners (name, image_url, site_url) VALUES (?, ?, ?)')->execute([$row['name'], $row['image_url'], $row['site_url']]);
+}
+
 // ---------------------------------------------------------------- 공간
 $boards = [];
 foreach ($site['boards'] ?? [] as $b) {

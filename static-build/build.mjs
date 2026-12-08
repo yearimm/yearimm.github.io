@@ -20,6 +20,12 @@ const OUT = path.resolve(process.env.OUT || path.join(ROOT, '_site'));
 const PORT = +(process.env.PORT || 8765);
 const BASE = `http://127.0.0.1:${PORT}`;
 const PHP = process.env.PHP || 'php';
+// 사이트 주소: SITE_URL 환경 변수 → GitHub Actions의 저장소 이름으로 계산 (아이디.github.io 또는 아이디.github.io/저장소)
+const SITE_URL = (process.env.SITE_URL || (() => {
+  const [owner, repo] = String(process.env.GITHUB_REPOSITORY || '').split('/');
+  if (!owner || !repo) return '';
+  return repo.toLowerCase() === `${owner.toLowerCase()}.github.io` ? `https://${repo}` : `https://${owner}.github.io/${repo}`;
+})()).replace(/\/+$/, '');
 const log = (...a) => console.log('[build]', ...a);
 
 // ---------------------------------------------------------------- 공통 도우미
@@ -101,7 +107,23 @@ function readContent() {
       date: normDate(data.date, file), spoiler: !!data.spoiler, files };
   }).sort((a, b) => a.date === b.date ? (a.source < b.source ? -1 : 1) : (a.date < b.date ? -1 : 1));
 
-  return { site, theme, posts, albums };
+  // 배너: 내 배너·배너 목록의 이미지는 다른 사이트에서도 쓰이니 /uploads/... 를 사이트 전체 주소로 바꿔요
+  const bannerFile = path.join(ROOT, 'content/banners.yml');
+  const bn = fs.existsSync(bannerFile) ? (yaml.load(fs.readFileSync(bannerFile, 'utf8')) || {}) : {};
+  const absUrl = v => {
+    const s = String(v || '').trim();
+    if (!s || /^https?:\/\//i.test(s)) return s;
+    const rel = uploadPath(s);
+    return SITE_URL ? SITE_URL + '/' + rel : '../../' + rel;
+  };
+  const banner = r => r && r.name && r.image ? { name: String(r.name), image_url: absUrl(r.image), site_url: String(r.link || SITE_URL || '').trim() } : null;
+  const banners = {
+    own: banner(bn.own),
+    notice: bn.notice ? fixHtml(marked.parse(String(bn.notice))).replace(/(["'(=\s])\.\.\/uploads\//g, '$1../../uploads/') : '',
+    list: (bn.list || []).map(banner).filter(Boolean),
+  };
+
+  return { site, theme, posts, albums, banners };
 }
 
 // ---------------------------------------------------------------- 작업 폴더

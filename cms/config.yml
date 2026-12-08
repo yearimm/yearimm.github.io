@@ -185,3 +185,28 @@ collections:
             fields:
               - { label: 메뉴 이름, name: label, widget: string }
               - { label: "연결 대상 (home 또는 공간 주소 ID)", name: target, widget: string }
+      - name: banners
+        label: 배너 (메인 화면)
+        file: content/banners.yml
+        fields:
+          - label: 내 배너
+            name: own
+            widget: object
+            required: false
+            collapsed: true
+            hint: 다른 사람이 내 사이트를 링크할 때 퍼 가는 배너예요. 메인 화면에 이미지 주소·HTML 복사 버튼이 생겨요.
+            fields:
+              - { label: 이름, name: name, widget: string, required: false }
+              - { label: 배너 이미지, name: image, widget: image, required: false }
+              - { label: 연결 주소 (비우면 내 사이트), name: link, widget: string, required: false }
+          - { label: 배너 공지, name: notice, widget: markdown, required: false, hint: 배너 칸 위에 보이는 짧은 글이에요. }
+          - label: 배너 목록
+            name: list
+            widget: list
+            required: false
+            summary: "{{fields.name}}"
+            hint: 친구·링크 사이트 배너예요. 이미지는 파일을 올리거나 이미지 주소(https://…)를 넣어요.
+            fields:
+              - { label: 이름, name: name, widget: string }
+              - { label: 배너 이미지, name: image, widget: image }
+              - { label: 연결 주소, name: link, widget: string, required: false }
